@@ -15,7 +15,9 @@
 # ------------------------------------------------------------
 
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -153,7 +155,7 @@ class ReleaseBicepConfigTests(unittest.TestCase):
                     "samples/nested demo/child/bicepconfig.json",
                 )
                 tracked = {path: self.source for path in rolling_paths}
-                tracked["samples/local-aks-aci/bicepconfig.json"] = json.dumps({
+                tracked["samples/pinned/bicepconfig.json"] = json.dumps({
                     "experimentalFeaturesEnabled": {"ociEnabled": True},
                     "extensions": {
                         "radius": "br:biceptypes.azurecr.io/radius:0.62",
@@ -237,6 +239,109 @@ class ReleaseBicepConfigTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(str(missing_file), result.stderr)
         self.assertEqual(result.stdout, "")
+
+
+class SampleExtensionPolicyTests(unittest.TestCase):
+    sample = SCRIPT_DIR.parent.parent / "samples" / "local-aks-aci"
+
+    def check_policy(self, root, shell, succeeds):
+        sample = root / "samples" / "local-aks-aci"
+        environment = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(root),
+            "DEMO_ROOT": str(sample),
+            "DEMO_COMMON": str(self.sample / "scripts/Demo.Common.ps1"),
+        }
+        if shell == "bash":
+            command = [
+                "bash", "-c",
+                'source "$1"; bicep_extension_matches_repository "$2"',
+                "test", str(self.sample / "scripts/Recipe.Pins.sh"), str(sample),
+            ]
+        else:
+            command = [
+                "pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+                ". $env:DEMO_COMMON; $script:DemoRoot = $env:DEMO_ROOT; "
+                "Assert-DemoBicepExtensionPolicy",
+            ]
+        result = subprocess.run(
+            command, cwd=root, env=environment, text=True, capture_output=True, check=False
+        )
+        if succeeds:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def check_generated_policies(self, shell):
+        for version, tag in (
+            (None, "edge"),
+            ("0.63.2", "0.63"),
+            ("0.63.0-rc.1", "0.63.0-rc.1"),
+            ("0.63.0-rc1", "0.63.0-rc1"),
+        ):
+            with self.subTest(shell=shell, version=version), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                sample = root / "samples" / "local-aks-aci"
+                sample.mkdir(parents=True)
+                root_config = root / "bicepconfig.json"
+                root_config.write_bytes((SCRIPT_DIR.parent.parent / "bicepconfig.json").read_bytes())
+                config_path = sample / "bicepconfig.json"
+                config_path.write_bytes((self.sample / "bicepconfig.json").read_bytes())
+                pins = {
+                    name: (self.sample / name).read_bytes()
+                    for name in ("radius-version.txt", "kubernetes-recipes.lock.json", "images.lock.json")
+                }
+                for name, content in pins.items():
+                    (sample / name).write_bytes(content)
+                subprocess.run(["git", "init", "--quiet"], cwd=root, check=True)
+                subprocess.run(["git", "add", "--all"], cwd=root, check=True)
+                if version:
+                    subprocess.run(
+                        ["bash", str(RELEASE_REWRITE), version, "--all"],
+                        cwd=root, text=True, capture_output=True, check=True,
+                    )
+                config = json.loads(config_path.read_text())
+                self.assertEqual(
+                    config["extensions"]["radius"],
+                    f"br:ghcr.io/radius-project/bicep-types-radius:{tag}",
+                )
+                self.check_policy(root, shell, True)
+                for invalid_tag in ("0.62", "latest", "edge", "0.63"):
+                    if invalid_tag == tag:
+                        continue
+                    with self.subTest(invalid_tag=invalid_tag):
+                        config["extensions"]["radius"] = (
+                            f"br:ghcr.io/radius-project/bicep-types-radius:{invalid_tag}"
+                        )
+                        config_path.write_text(json.dumps(config))
+                        self.check_policy(root, shell, False)
+                config["extensions"]["radius"] = (
+                    f"br:ghcr.io/radius-project/bicep-types-radius:{tag}"
+                )
+                for invalid_flag in (False, "true"):
+                    config["experimentalFeaturesEnabled"]["ociEnabled"] = invalid_flag
+                    config_path.write_text(json.dumps(config))
+                    self.check_policy(root, shell, False)
+                config["experimentalFeaturesEnabled"]["ociEnabled"] = True
+                config_path.write_text(json.dumps(config))
+                repository = json.loads(root_config.read_text())
+                repository["extensions"]["radius"] = "br:example.azurecr.io/radius:edge"
+                root_config.write_text(json.dumps(repository))
+                config["extensions"]["radius"] = repository["extensions"]["radius"]
+                config_path.write_text(json.dumps(config))
+                self.check_policy(root, shell, False)
+                root_config.unlink()
+                self.check_policy(root, shell, False)
+                for name, content in pins.items():
+                    self.assertEqual((sample / name).read_bytes(), content, name)
+                self.assertEqual((sample / "radius-version.txt").read_text().strip(), "0.62.0")
+
+    def test_bash_edge_and_generated_release_policy(self):
+        self.check_generated_policies("bash")
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell is required for its pin-policy checks")
+    def test_powershell_edge_and_generated_release_policy(self):
+        self.check_generated_policies("powershell")
 
 
 if __name__ == "__main__":
