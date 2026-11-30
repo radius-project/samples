@@ -139,6 +139,80 @@ class ReleaseBicepConfigTests(unittest.TestCase):
                 self.assertTrue(result.stderr.strip())
                 self.assertEqual(result.stdout, "")
 
+    def test_release_checkout_updates_root_and_nested_configs(self):
+        for version, tag in (
+            ("0.62.7", "0.62"),
+            ("0.62.0-rc.6", "0.62.0-rc.6"),
+            ("0.62.0-rc6", "0.62.0-rc6"),
+        ):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                rolling_paths = (
+                    "bicepconfig.json",
+                    "samples/aws/bicepconfig.json",
+                    "samples/nested demo/child/bicepconfig.json",
+                )
+                tracked = {path: self.source for path in rolling_paths}
+                tracked["samples/local-aks-aci/bicepconfig.json"] = json.dumps({
+                    "experimentalFeaturesEnabled": {"ociEnabled": True},
+                    "extensions": {
+                        "radius": "br:biceptypes.azurecr.io/radius:0.62",
+                        "aws": "br:ghcr.io/radius-project/bicep-types-aws:0.62",
+                    },
+                })
+                tracked[".github/testdata/bicepconfig.json"] = self.source
+                for path, content in tracked.items():
+                    file = root / path
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_text(content)
+                (root / "bicepconfig.json").chmod(0o640)
+                modes = {path: (root / path).stat().st_mode for path in tracked}
+                subprocess.run(["git", "init", "--quiet"], cwd=root, check=True)
+                subprocess.run(["git", "add", "--", *tracked], cwd=root, check=True)
+                untracked = root / "samples/untracked/bicepconfig.json"
+                untracked.parent.mkdir()
+                untracked.write_text(self.source)
+
+                result = subprocess.run(
+                    ["bash", str(RELEASE_REWRITE), version, "--all"],
+                    cwd=root,
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for path, content in tracked.items():
+                    if path in rolling_paths:
+                        for alias in ("radius", "aws"):
+                            content = content.replace(
+                                f'"br:ghcr.io/radius-project/bicep-types-{alias}:edge"',
+                                f'"br:ghcr.io/radius-project/bicep-types-{alias}:{tag}"',
+                            )
+                    self.assertEqual((root / path).read_text(), content, path)
+                    self.assertEqual((root / path).stat().st_mode, modes[path], path)
+                self.assertEqual(untracked.read_text(), self.source)
+                self.assertEqual(list(root.rglob("bicepconfig.json.*")), [])
+
+    def test_release_checkout_missing_tracked_config_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "bicepconfig.json"
+            config.write_text(self.source)
+            subprocess.run(["git", "init", "--quiet"], cwd=root, check=True)
+            subprocess.run(["git", "add", "--", config.name], cwd=root, check=True)
+            config.unlink()
+            result = subprocess.run(
+                ["bash", str(RELEASE_REWRITE), "0.62.0", "--all"],
+                cwd=root,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue(result.stderr.strip())
+            self.assertFalse(config.exists())
+            self.assertEqual(list(root.glob("bicepconfig.json.*")), [])
+
     def test_missing_channel_fails(self):
         result = subprocess.run(
             ["awk", "-f", str(FILTER)],

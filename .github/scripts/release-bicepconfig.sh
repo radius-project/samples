@@ -19,7 +19,7 @@
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
-  echo "Usage: $0 <version> <bicepconfig.json>" >&2
+  echo "Usage: $0 <version> <bicepconfig.json|--all>" >&2
   exit 1
 fi
 
@@ -37,4 +37,42 @@ if [[ "${VERSION_NUMBER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+- ]]; then
   CHANNEL="${VERSION_NUMBER}"
 fi
 
-awk -v CHANNEL="${CHANNEL}" -f "${SCRIPT_DIR}/release-bicepconfig.awk" "$2"
+if [[ "$2" != --all ]]; then
+  awk -v CHANNEL="${CHANNEL}" -f "${SCRIPT_DIR}/release-bicepconfig.awk" "$2"
+  exit
+fi
+
+cd "$(git rev-parse --show-toplevel)"
+CONFIG_LIST="$(mktemp)"
+UPDATED_CONFIG=''
+cleanup() {
+  rm -f -- "$CONFIG_LIST"
+  if [[ -n "$UPDATED_CONFIG" ]]; then
+    rm -f -- "$UPDATED_CONFIG"
+  fi
+}
+trap cleanup EXIT
+
+# Ignore private/untracked configs and test fixtures outside the sample tree.
+git ls-files -z -- bicepconfig.json 'samples/**/bicepconfig.json' > "$CONFIG_LIST"
+if [[ ! -s "$CONFIG_LIST" ]]; then
+  echo "Error: No tracked Bicep configurations found." >&2
+  exit 1
+fi
+
+while IFS= read -r -d '' CONFIG; do
+  if grep -Fq \
+    -e '"br:ghcr.io/radius-project/bicep-types-radius:edge"' \
+    -e '"br:ghcr.io/radius-project/bicep-types-aws:edge"' -- "$CONFIG"; then
+    UPDATED_CONFIG="$(mktemp "${CONFIG}.XXXXXX")"
+    cp -p -- "$CONFIG" "$UPDATED_CONFIG"
+    awk -v CHANNEL="${CHANNEL}" -f "${SCRIPT_DIR}/release-bicepconfig.awk" "$CONFIG" > "$UPDATED_CONFIG"
+    mv -- "$UPDATED_CONFIG" "$CONFIG"
+    UPDATED_CONFIG=''
+  else
+    STATUS=$?
+    if [[ "$STATUS" -ne 1 ]]; then
+      exit "$STATUS"
+    fi
+  fi
+done < "$CONFIG_LIST"
