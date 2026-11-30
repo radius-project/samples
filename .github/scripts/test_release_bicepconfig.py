@@ -273,6 +273,7 @@ class SampleExtensionPolicyTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def check_generated_policies(self, shell):
+        development_config = (FIXTURES / "release-bicepconfig.input.json").read_bytes()
         for version, tag in (
             (None, "edge"),
             ("0.63.2", "0.63"),
@@ -284,9 +285,9 @@ class SampleExtensionPolicyTests(unittest.TestCase):
                 sample = root / "samples" / "local-aks-aci"
                 sample.mkdir(parents=True)
                 root_config = root / "bicepconfig.json"
-                root_config.write_bytes((SCRIPT_DIR.parent.parent / "bicepconfig.json").read_bytes())
+                root_config.write_bytes(development_config)
                 config_path = sample / "bicepconfig.json"
-                config_path.write_bytes((self.sample / "bicepconfig.json").read_bytes())
+                config_path.write_bytes(development_config)
                 pins = {
                     name: (self.sample / name).read_bytes()
                     for name in ("radius-version.txt", "kubernetes-recipes.lock.json", "images.lock.json")
