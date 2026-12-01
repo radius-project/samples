@@ -28,6 +28,16 @@ jobs:
     permissions:
       contents: read # required by actions/create-github-app-token
     steps:
+      # Only final releases publish a release branch. RC and patch versions are tested, not published.
+      - name: Ensure inputs.version is a final release version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "${VERSION}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.0$ ]]; then
+            echo "Error: version must be a final X.Y.0 release version."
+            exit 1
+          fi
+
       - name: Ensure inputs.commit is a full commit SHA
         env:
           COMMIT: ${{ inputs.commit }}
@@ -81,12 +91,6 @@ jobs:
             echo "Error: ${COMMIT} is not reachable from origin/edge."
             exit 1
           fi
-
-      - name: Ensure inputs.version is valid semver
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          python ./samples/.github/scripts/validate_semver.py "${VERSION}"
 
       # The script creates the release commit through the GitHub API with the App token,
       # so GitHub signs it and marks it as verified. Its only parent is the checked-out

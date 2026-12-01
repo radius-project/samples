@@ -72,6 +72,31 @@ if git diff --cached --quiet; then
   exit 1
 fi
 
+# A rerun can follow an attempt that published the release branch but lost the response. Reuse that
+# release only if the branch tip has BASE_SHA as its only parent and this exact tree. Any other
+# existing tip falls through to the fast-forward-only update below, and a failed lookup stops here.
+# shellcheck disable=SC2016 # $owner, $name, and $ref are GraphQL variables
+if ! PUBLISHED="$(gh api graphql \
+  -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" -f ref="refs/heads/${CHANNEL_VERSION}" \
+  -f query='query($owner: String!, $name: String!, $ref: String!) {
+    repository(owner: $owner, name: $name) {
+      ref(qualifiedName: $ref) {
+        target { ... on Commit { oid tree { oid } parents(first: 2) { nodes { oid } } } }
+      }
+    }
+  }' \
+  --jq '.data.repository.ref.target // empty | [.oid, .tree.oid, (.parents.nodes | map(.oid) | join(","))] | join(" ")')"; then
+  echo "Error: Could not look up ${CHANNEL_VERSION}."
+  exit 1
+fi
+if [[ -n "${PUBLISHED}" ]]; then
+  read -r PUBLISHED_SHA PUBLISHED_TREE PUBLISHED_PARENTS <<<"${PUBLISHED}"
+  if [[ "${PUBLISHED_PARENTS}" == "${BASE_SHA}" && "${PUBLISHED_TREE}" == "$(git write-tree)" ]]; then
+    echo "${CHANNEL_VERSION} already has release commit ${PUBLISHED_SHA} for ${BASE_SHA}. Nothing to publish."
+    exit 0
+  fi
+fi
+
 # Create the release commit with the GitHub API instead of pushing a local commit. GitHub signs commits that a
 # GitHub App creates this way when the request has no custom author, committer, or signature:
 # https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#signature-verification-for-bots

@@ -52,10 +52,11 @@ The Radius release workflow dispatches these sample workflows:
 
 - **Release candidate:** **Test Samples (K3D)** runs on `edge` with the RC
   version. The exact `edge` commit that it tests is the snapshot for that RC.
-- **Final release:** **Release samples** runs on `edge` with the final version
-  and the accepted snapshot commit. It fails unless that commit is on `edge`.
+- **Final release:** **Release samples** runs on `edge` with the final `X.Y.0`
+  version and the accepted snapshot commit. It fails unless that commit is on `edge`.
   It then publishes `vX.Y` as that commit plus one App-signed commit that
   changes only release configuration, such as Bicep extension versions.
+  A rerun that finds that release already published succeeds without changes.
   `edge` stays the default branch. **Test Samples (K3D)** then runs on `vX.Y`.
 - **Patch release:** **Test Samples (K3D)** runs on `vX.Y` with the patch
   version.
