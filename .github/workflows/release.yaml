@@ -6,7 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Radius version number to use (e.g. 0.1.0, 0.1.0-rc1)
+        description: Final Radius version number to release (e.g. 0.1.0)
+        required: true
+        default: ""
+        type: string
+      commit:
+        description: Full 40-character lowercase SHA of the tested samples commit on edge
         required: true
         default: ""
         type: string
@@ -15,14 +20,36 @@ permissions: {}
 
 jobs:
   release-samples:
+    # Releases are dispatched from edge, which stays the default branch. The release
+    # branch is published from the tested edge commit, not from the edge tip.
+    if: github.ref == 'refs/heads/edge'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read # required by actions/create-github-app-token
     steps:
+      # Only final releases publish a release branch. RC and patch versions are tested, not published.
+      - name: Ensure inputs.version is a final release version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "${VERSION}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.0$ ]]; then
+            echo "Error: version must be a final X.Y.0 release version."
+            exit 1
+          fi
+
+      - name: Ensure inputs.commit is a full commit SHA
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          if [[ ! "${COMMIT}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Error: commit must be a full 40-character lowercase commit SHA."
+            exit 1
+          fi
+
       # Generate a short-lived installation token scoped to this repository.
       # Requires the RADIUS_RELEASE_BOT App installed on radius-project/samples with:
-      #   Contents: Read & Write, Administration: Read & Write
+      #   Contents: Read & Write
       - name: Get App Token
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -31,7 +58,6 @@ jobs:
           private-key: ${{ secrets.RADIUS_RELEASE_BOT_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           permission-contents: write
-          permission-administration: write
           repositories: samples
 
       # Resolve the bot's GitHub-formatted name and email dynamically from the app slug
@@ -42,41 +68,38 @@ jobs:
         with:
           bot-slug-name: ${{ steps.app-token.outputs.app-slug }}
 
+      # Full history includes origin/edge, so the next steps can verify the commit is on edge.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ steps.app-token.outputs.token }}
-          ref: edge
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
           path: samples
           persist-credentials: false
 
-      - name: Ensure inputs.version is valid semver
+      - name: Ensure inputs.commit is on edge
+        working-directory: samples
+        env:
+          COMMIT: ${{ inputs.commit }}
         run: |
-          python ./samples/.github/scripts/validate_semver.py ${{ inputs.version }}
-
-      - name: Parse release channel
-        id: parse_release_channel
-        run: |
-          # CHANNEL is the major and minor version of the VERSION_NUMBER (e.g. 0.1)
-          CHANNEL="$(echo ${{ inputs.version }} | cut -d '.' -f 1,2)"
-          echo "channel=$CHANNEL" >> "${GITHUB_OUTPUT}"
+          HEAD_SHA="$(git rev-parse HEAD)"
+          if [[ "${HEAD_SHA}" != "${COMMIT}" ]]; then
+            echo "Error: checked out ${HEAD_SHA} instead of ${COMMIT}."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "${COMMIT}" origin/edge; then
+            echo "Error: ${COMMIT} is not reachable from origin/edge."
+            exit 1
+          fi
 
       # The script creates the release commit through the GitHub API with the App token,
-      # so GitHub signs it and marks it as verified.
+      # so GitHub signs it and marks it as verified. Its only parent is the checked-out
+      # commit, and it changes only release configuration.
       - name: Release samples
         run: |
-          ./samples/.github/scripts/release-samples.sh ${{ inputs.version }}
+          ./samples/.github/scripts/release-samples.sh "${VERSION}"
         env:
+          VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           BOT_NAME: ${{ steps.bot-details.outputs.name }}
           BOT_EMAIL: ${{ steps.bot-details.outputs.email }}
-
-      - name: Change the default branch
-        run: |
-          gh api \
-          --method PATCH \
-          -H "Accept: application/vnd.github+json" \
-          -H "X-GitHub-Api-Version: 2022-11-28" \
-          repos/radius-project/samples \
-          -f default_branch='v${{ steps.parse_release_channel.outputs.channel }}'
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
