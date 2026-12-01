@@ -56,10 +56,15 @@ The Radius release workflow dispatches these sample workflows:
   version and the accepted snapshot commit. It fails unless that commit is on `edge`.
   It then publishes `vX.Y` as that commit plus one App-signed commit that
   changes only release configuration, such as Bicep extension versions.
-  A rerun that finds that release already published succeeds without changes.
+  A rerun that finds that release already published as a verified commit
+  succeeds without changes.
   `edge` stays the default branch. **Test Samples (K3D)** then runs on `vX.Y`.
 - **Patch release:** **Test Samples (K3D)** runs on `vX.Y` with the patch
   version.
+
+The **Test release script** job in **Validate Bicep Code** runs
+`.github/scripts/release-samples_test.sh` on every PR. It runs the release script
+against a fake `gh`, so the test needs no credentials and writes nothing to GitHub.
 
 ## Code of Conduct
 
