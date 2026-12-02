@@ -14,6 +14,24 @@ function Get-DemoRequiredRadiusVersion {
     return $version
 }
 
+function Assert-DemoBicepExtensionPolicy {
+    $repositoryPath = Join-Path $script:DemoRoot '../../bicepconfig.json'
+    $repository = Get-Content -LiteralPath $repositoryPath -Raw | ConvertFrom-Json
+    $expected = $repository.extensions.radius
+    if ($expected -isnot [string] -or
+        $expected -cnotmatch '^br:ghcr\.io/radius-project/bicep-types-radius(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$' -or
+        $repository.experimentalFeaturesEnabled.ociEnabled -isnot [bool] -or
+        $repository.experimentalFeaturesEnabled.ociEnabled -ne $true) {
+        throw 'The repository root must define a canonical Radius GHCR extension with OCI enabled.'
+    }
+    $config = Get-Content -LiteralPath (Join-Path $script:DemoRoot 'bicepconfig.json') -Raw | ConvertFrom-Json
+    if ($config.extensions.radius -cne $expected -or
+        $config.experimentalFeaturesEnabled.ociEnabled -isnot [bool] -or
+        $config.experimentalFeaturesEnabled.ociEnabled -ne $true) {
+        throw 'The sample must match the repository root GHCR extension policy with OCI enabled.'
+    }
+}
+
 function Get-DemoKubernetesRecipeCommit {
     $path = Join-Path $script:DemoRoot 'kubernetes-recipes.lock.json'
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Restore the missing kubernetes-recipes.lock.json.' }
