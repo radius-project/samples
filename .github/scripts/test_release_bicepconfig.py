@@ -14,13 +14,21 @@
 # limitations under the License.
 # ------------------------------------------------------------
 
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
+import urllib.error
+import urllib.parse
+
+import verify_release_bicep_refs as preflight
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -239,6 +247,207 @@ class ReleaseBicepConfigTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(str(missing_file), result.stderr)
         self.assertEqual(result.stdout, "")
+
+
+class ReleaseManifestPreflightTests(unittest.TestCase):
+    radius = "br:ghcr.io/radius-project/bicep-types-radius:0.63.0-rc.1"
+    aws = "br:ghcr.io/radius-project/bicep-types-aws:0.63.0-rc.1"
+
+    def response(self, document):
+        return io.BytesIO(json.dumps(document).encode())
+
+    def test_collects_unique_rewritten_staged_refs_not_pins(self):
+        source = (FIXTURES / "release-bicepconfig.input.json").read_text()
+        rewritten = source.replace(':edge"', ':0.63.0-rc.1"')
+        paths = ("bicepconfig.json", "samples/aws/bicepconfig.json")
+        with mock.patch.object(
+            preflight, "git_output",
+            side_effect=["\0".join(paths) + "\0", source, rewritten, source, rewritten],
+        ) as git:
+            self.assertEqual(preflight.rewritten_references(), sorted((self.radius, self.aws)))
+        self.assertIn(mock.call("show", ":bicepconfig.json"), git.call_args_list)
+        self.assertIn(mock.call("show", ":samples/aws/bicepconfig.json"), git.call_args_list)
+
+    def test_no_rewritten_refs_fails_without_network(self):
+        with mock.patch.object(preflight, "git_output", return_value=""), \
+                mock.patch.object(preflight.urllib.request, "urlopen") as request, \
+                redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(preflight.main(), 1)
+        self.assertIn("No rewritten public Bicep extension references", errors.getvalue())
+        request.assert_not_called()
+
+    def test_unexpected_staged_rewrite_fails(self):
+        before = json.dumps({
+            "extensions": {"radius": "br:ghcr.io/radius-project/bicep-types-radius:edge"}
+        })
+        for reference in (None, "br:example.azurecr.io/radius:0.63", self.aws):
+            with self.subTest(reference=reference), mock.patch.object(
+                preflight, "git_output",
+                side_effect=[
+                    "bicepconfig.json\0", before,
+                    json.dumps({"extensions": {"radius": reference}}),
+                ],
+            ):
+                with self.assertRaisesRegex(ValueError, "unexpected rewrite"):
+                    preflight.rewritten_references()
+
+    def test_exact_rc_manifest_uses_only_anonymous_pull_token(self):
+        for reference in (self.radius, self.aws):
+            with self.subTest(reference=reference), \
+                    mock.patch.dict(os.environ, {"GH_TOKEN": "unused-gh-token"}), \
+                    mock.patch.object(
+                        preflight.urllib.request, "urlopen",
+                        side_effect=[
+                            self.response({"token": "anonymous-pull-token"}),
+                            self.response({"config": {"mediaType": preflight.PROVIDER_CONFIG}}),
+                        ],
+                    ) as request:
+                preflight.verify_anonymous_manifest(reference)
+                repository, tag = preflight.REFERENCE.fullmatch(reference).groups()
+                token_url = urllib.parse.urlparse(request.call_args_list[0].args[0])
+                self.assertEqual(token_url.scheme, "https")
+                self.assertEqual(token_url.netloc, "ghcr.io")
+                self.assertEqual(urllib.parse.parse_qs(token_url.query), {
+                    "service": ["ghcr.io"], "scope": [f"repository:{repository}:pull"]
+                })
+                manifest = request.call_args_list[1].args[0]
+                self.assertEqual(manifest.full_url, f"https://ghcr.io/v2/{repository}/manifests/{tag}")
+                self.assertEqual(manifest.get_method(), "GET")
+                self.assertEqual(manifest.get_header("Authorization"), "Bearer anonymous-pull-token")
+                self.assertIsNone(manifest.data)
+
+    def test_missing_aws_stops_after_radius_success(self):
+        with mock.patch.object(preflight, "rewritten_references", return_value=[self.radius, self.aws]), \
+                mock.patch.object(
+                    preflight.urllib.request, "urlopen",
+                    side_effect=[
+                        self.response({"token": "anonymous-radius"}),
+                        self.response({"config": {"mediaType": preflight.PROVIDER_CONFIG}}),
+                        self.response({"token": "anonymous-aws"}),
+                        urllib.error.HTTPError("https://ghcr.io", 404, "manifest unknown", {}, None),
+                    ],
+                ) as request, \
+                redirect_stderr(io.StringIO()) as errors, \
+                redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(preflight.main(), 1)
+        self.assertEqual(request.call_count, 4)
+        self.assertIn(self.radius, output.getvalue())
+        self.assertNotIn(self.aws, output.getvalue())
+        self.assertIn(self.aws, errors.getvalue())
+        self.assertIn("404", errors.getvalue())
+
+    def test_all_rewritten_refs_must_pass(self):
+        with mock.patch.object(preflight, "rewritten_references", return_value=[self.radius, self.aws]), \
+                mock.patch.object(
+                    preflight.urllib.request, "urlopen",
+                    side_effect=[
+                        self.response({"token": "anonymous-radius"}),
+                        self.response({"config": {"mediaType": preflight.PROVIDER_CONFIG}}),
+                        self.response({"token": "anonymous-aws"}),
+                        self.response({"config": {"mediaType": preflight.PROVIDER_CONFIG}}),
+                    ],
+                ) as request, redirect_stdout(io.StringIO()):
+            self.assertEqual(preflight.main(), 0)
+        self.assertEqual(request.call_count, 4)
+
+    def test_authorization_and_network_errors_fail_closed(self):
+        for error in (
+            urllib.error.HTTPError("https://ghcr.io", 403, "denied", {}, None),
+            urllib.error.HTTPError("https://ghcr.io", 500, "unavailable", {}, None),
+            urllib.error.URLError("connection failed"),
+            TimeoutError("request timed out"),
+        ):
+            with self.subTest(error=error), \
+                    mock.patch.object(preflight, "rewritten_references", return_value=[self.radius]), \
+                    mock.patch.object(preflight.urllib.request, "urlopen", side_effect=error) as request, \
+                    redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(preflight.main(), 1)
+            self.assertEqual(request.call_count, 1)
+            self.assertIn(self.radius, errors.getvalue())
+
+    def test_invalid_token_or_artifact_fails(self):
+        for responses in (
+            [self.response({"token": ""})],
+            [self.response({})],
+            [self.response({"token": "anonymous"}), self.response({"config": {"mediaType": "image"}})],
+            [io.BytesIO(b"not JSON")],
+        ):
+            with self.subTest(responses=responses), \
+                    mock.patch.object(preflight, "rewritten_references", return_value=[self.radius]), \
+                    mock.patch.object(preflight.urllib.request, "urlopen", side_effect=responses), \
+                    redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(preflight.main(), 1)
+            self.assertTrue(errors.getvalue().strip())
+
+    def test_release_preflight_failure_precedes_any_github_write(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repository = root / "samples"
+            scripts = repository / ".github/scripts"
+            scripts.mkdir(parents=True)
+            for name in (
+                "release-samples.sh", "release-bicepconfig.sh", "release-bicepconfig.awk",
+                "validate_semver.py", "verify_release_bicep_refs.py",
+            ):
+                shutil.copyfile(SCRIPT_DIR / name, scripts / name)
+            (repository / "bicepconfig.json").write_text(
+                (FIXTURES / "release-bicepconfig.input.json").read_text()
+            )
+            tools = root / "bin"
+            tools.mkdir()
+            stubs = {
+                "git": """#!/bin/bash
+set -eu
+case "$*" in
+    'rev-parse HEAD') printf '%040d\\n' 0 ;;
+    'rev-parse --show-toplevel') pwd ;;
+    'ls-files -z -- bicepconfig.json samples/**/bicepconfig.json') printf 'bicepconfig.json\\0' ;;
+    'diff'|'add --all') ;;
+    'diff --cached --quiet') exit 1 ;;
+    *) printf 'Unexpected git command: %s\\n' "$*" >&2; exit 90 ;;
+esac
+""",
+                "python3": f"""#!{sys.executable}
+import os
+from pathlib import Path
+import sys
+if Path(sys.argv[1]).name == "verify_release_bicep_refs.py":
+    Path(os.environ["PREFLIGHT_MARKER"]).write_text("checked")
+    print("Error: AWS release manifest is missing", file=sys.stderr)
+    sys.exit(1)
+os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+""",
+                "gh": """#!/bin/sh
+printf 'unexpected API write\\n' > "$GITHUB_WRITE_MARKER"
+exit 91
+""",
+            }
+            for name, content in stubs.items():
+                command = tools / name
+                command.write_text(content)
+                command.chmod(0o755)
+            preflight_marker = root / "preflight"
+            github_write_marker = root / "github-write"
+            result = subprocess.run(
+                ["bash", str(scripts / "release-samples.sh"), "0.63.0-rc.1"],
+                cwd=root,
+                env={
+                    "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                    "HOME": str(root),
+                    "GITHUB_REPOSITORY": "example/samples",
+                    "BOT_NAME": "test-bot",
+                    "BOT_EMAIL": "test-bot@example.invalid",
+                    "PREFLIGHT_MARKER": str(preflight_marker),
+                    "GITHUB_WRITE_MARKER": str(github_write_marker),
+                },
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertTrue(preflight_marker.is_file(), result.stdout + result.stderr)
+            self.assertFalse(github_write_marker.exists(), result.stdout + result.stderr)
+            config = json.loads((repository / "bicepconfig.json").read_text())
+            self.assertEqual(config["extensions"]["radius"], self.radius)
+            self.assertEqual(config["extensions"]["aws"], self.aws)
 
 
 class SampleExtensionPolicyTests(unittest.TestCase):
