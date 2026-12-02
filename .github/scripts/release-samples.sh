@@ -94,6 +94,9 @@ if [[ -n "${PUBLISHED_SHA}" ]] && jq --exit-status --arg parent "${BASE_SHA}" --
   exit 0
 fi
 
+# Verify the staged references before creating any GitHub blobs, commits, or refs.
+python3 .github/scripts/verify_release_bicep_refs.py
+
 # Create the release commit with the GitHub API instead of pushing a local commit. GitHub signs commits that a
 # GitHub App creates this way when the request has no custom author, committer, or signature:
 # https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#signature-verification-for-bots

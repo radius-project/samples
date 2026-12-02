@@ -141,6 +141,13 @@ run_case() {
 
   mkdir -p "${repo}/.github/scripts"
   cp "${SCRIPT_DIR}"/release-* "${SCRIPT_DIR}/validate_semver.py" "${repo}/.github/scripts/"
+  # Keep publication tests offline. A verified rerun must not need the registry.
+  cat >"${repo}/.github/scripts/verify_release_bicep_refs.py" <<'EOF'
+import os
+import sys
+
+sys.exit(1 if os.environ["SCENARIO"] == "published" else 0)
+EOF
   git -C "${repo}" init -q -b edge
   git -C "${repo}" config user.name "Release fixture"
   git -C "${repo}" config user.email fixture@example.test
