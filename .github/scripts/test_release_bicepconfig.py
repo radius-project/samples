@@ -418,6 +418,10 @@ if Path(sys.argv[1]).name == "verify_release_bicep_refs.py":
 os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
 """,
                 "gh": """#!/bin/sh
+if [ "$2" = graphql ]; then
+    echo '{"data":{"repository":{"ref":null}}}'
+    exit 0
+fi
 printf 'unexpected API write\\n' > "$GITHUB_WRITE_MARKER"
 exit 91
 """,

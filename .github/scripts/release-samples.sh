@@ -65,6 +65,35 @@ if git diff --cached --quiet; then
   exit 1
 fi
 
+# A rerun can follow an attempt that published the release branch but lost the response. Reuse that
+# release only if the branch tip is a verified commit with BASE_SHA as its only parent and this exact
+# tree. A matching tip that GitHub has not verified stops here, and any other existing tip falls through
+# to the fast-forward-only update below. A failed or incomplete lookup is not evidence that the branch
+# is absent.
+# shellcheck disable=SC2016 # $owner, $name, and $ref are GraphQL variables
+if ! PUBLISHED="$(gh api graphql \
+  -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" -f ref="refs/heads/${CHANNEL_VERSION}" \
+  -f query='query($owner: String!, $name: String!, $ref: String!) {
+    repository(owner: $owner, name: $name) {
+      ref(qualifiedName: $ref) {
+        target { ... on Commit { oid tree { oid } parents(first: 2) { nodes { oid } } signature { isValid } } }
+      }
+    }
+  }')" || ! jq --exit-status '.data.repository' <<<"${PUBLISHED}" >/dev/null; then
+  echo "Error: Could not look up ${CHANNEL_VERSION}."
+  exit 1
+fi
+PUBLISHED_SHA="$(jq --raw-output '.data.repository.ref.target.oid // empty' <<<"${PUBLISHED}")"
+if [[ -n "${PUBLISHED_SHA}" ]] && jq --exit-status --arg parent "${BASE_SHA}" --arg tree "$(git write-tree)" \
+  '.data.repository.ref.target | [.parents.nodes[].oid] == [$parent] and .tree.oid == $tree' <<<"${PUBLISHED}" >/dev/null; then
+  if ! jq --exit-status '.data.repository.ref.target.signature.isValid == true' <<<"${PUBLISHED}" >/dev/null; then
+    echo "Error: ${CHANNEL_VERSION} tip ${PUBLISHED_SHA} matches this release, but GitHub has not verified its signature."
+    exit 1
+  fi
+  echo "${CHANNEL_VERSION} already has verified release commit ${PUBLISHED_SHA} for ${BASE_SHA}. Nothing to publish."
+  exit 0
+fi
+
 # Verify the staged references before creating any GitHub blobs, commits, or refs.
 python3 .github/scripts/verify_release_bicep_refs.py
 
