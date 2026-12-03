@@ -40,36 +40,31 @@ checkout. When a sample uses `loadTextContent`, `loadFileAsBase64`,
 `.gitignore` excludes, the validator creates a temporary placeholder and removes
 it after the build. Missing files that are not git-ignored still fail validation.
 
-## Release branch upmerges
+## Branches and releases
 
-Run **Upmerge to edge** from the active release branch.
-`.github/workflows/upmerge.yaml` is a synced thin caller of the shared
-[`__upmerge.yml`](https://github.com/radius-project/.github/blob/main/.github/workflows/__upmerge.yml)
-workflow in `radius-project/.github`. Merge preparation, App-backed signing, and
-verification are maintained centrally, not copied here.
-The caller follows the organization's existing `@main` reusable-workflow pattern.
+`edge` is the default branch and the target for every PR. Release branches are
+never merged back into `edge`; there are no upmerges.
 
-The samples caller lists `bicepconfig.json` in its `preserve-paths` input.
-See the [shared upmerge guidance](https://github.com/radius-project/.github/blob/main/eng/SYNC.md#signed-release-upmerge)
-for signing, preserved-file handling, conflict resolution, no-change behavior,
-and required App permissions.
+To fix a supported release, merge the fix to `edge` first. Then backport it in a
+separate PR into that release's `vX.Y` branch.
 
-Update the shared workflow and native caller in `radius-project/.github`.
-[`workflow-templates/upmerge-samples.yml`](https://github.com/radius-project/.github/blob/main/workflow-templates/upmerge-samples.yml)
-declares the literal `preserve-paths` input for samples. `.github/sync.yml` selects
-that static file and its `samples@edge` destination; it does not supply workflow
-inputs. Do not edit the synced file or maintain local merge code.
-File sync distributes only the caller to `samples@edge`, not release/source
-content; it does not replace the three-way upmerge.
+The Radius release workflow dispatches these sample workflows:
 
-For rollout, merge the central reusable workflow and sync changes **first**, then
-merge this caller into the active `v0.61` branch. Syncing only `edge` does not
-bootstrap `v0.61`. Review the normal Sync PR delivering the caller to `edge`
-before the next release cut; future release branches inherit it from there.
-Do not dispatch the caller until the shared workflow exists on `main`.
-Already-recorded pre-migration failures still use their old workflow revision. Existing
-[PR #2704](https://github.com/radius-project/samples/pull/2704) requires a separately
-authorized repair; this rollout does not repair it.
+- **Release candidate:** **Test Samples (K3D)** runs on `edge` with the RC
+  version. The exact `edge` commit that it tests is the snapshot for that RC.
+- **Final release:** **Release samples** runs on `edge` with the final `X.Y.0`
+  version and the accepted snapshot commit. It fails unless that commit is on `edge`.
+  It then publishes `vX.Y` as that commit plus one App-signed commit that
+  changes only release configuration, such as Bicep extension versions.
+  A rerun that finds that release already published as a verified commit
+  succeeds without changes.
+  `edge` stays the default branch. **Test Samples (K3D)** then runs on `vX.Y`.
+- **Patch release:** **Test Samples (K3D)** runs on `vX.Y` with the patch
+  version.
+
+The **Test release script** job in **Validate Bicep Code** runs
+`.github/scripts/release-samples_test.sh` on every PR. It runs the release script
+against a fake `gh`, so the test needs no credentials and writes nothing to GitHub.
 
 ## Code of Conduct
 
