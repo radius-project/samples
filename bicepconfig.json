@@ -3,6 +3,6 @@
         "ociEnabled": true
     },
     "extensions": {
-        "radius": "br:ghcr.io/radius-project/bicep-types-radius:edge"
+        "radius": "br:ghcr.io/radius-project/bicep-types-radius:0.63"
     }
 }
