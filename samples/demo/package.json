@@ -40,6 +40,6 @@
   },
   "overrides": {
     "@opentelemetry/instrumentation-http": "^0.222.0",
-    "minimatch": "^11.0.8"
+    "minimatch": "^11.0.10"
   }
 }
