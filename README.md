@@ -30,8 +30,8 @@ The current repository offers a codespace setup with Radius and its dependencies
 | **aws** | A simple app to interact with AWS S3
 | **aws-sqs** | A simple app to interact with AWS SQS
 | **dapr** | A 2-tier app leveraging Dapr building blocks
-| **eshop** | A Rad-ified version of eShop on Containers, the .NET reference app
-| **eshop-dapr** | A Rad-ified version of eShop on Dapr
+| **eshop** | A radified version of eShop on Containers, the .NET reference app
+| **eshop-dapr** | A radified version of eShop on Dapr
 | **volumes** | An app to interact with mounted volumes
 
 ### Resource type samples
