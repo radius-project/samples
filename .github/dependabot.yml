@@ -1,4 +1,5 @@
 # yaml-language-server: $schema=https://www.schemastore.org/dependabot-2.0.json
+# cspell:words dapr gomod magpiego testrp
 # ------------------------------------------------------------------------------
 # This file is synced from the radius-project/.github repository.
 # DO NOT EDIT MANUALLY - changes will be overwritten by the next sync.
@@ -11,7 +12,6 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: "/"
-    target-branch: "edge"
     schedule:
       interval: weekly
     cooldown:
@@ -34,7 +34,6 @@ updates:
 
   - package-ecosystem: gomod
     directory: "/samples/aws-sqs"
-    target-branch: "edge"
     schedule:
       interval: weekly
     cooldown:
@@ -57,7 +56,6 @@ updates:
 
   - package-ecosystem: devcontainers
     directory: "/"
-    target-branch: "edge"
     schedule:
       interval: weekly
     cooldown:
@@ -80,7 +78,6 @@ updates:
 
   - package-ecosystem: gitsubmodule
     directory: "/"
-    target-branch: "edge"
     schedule:
       interval: weekly
     cooldown:
@@ -107,7 +104,6 @@ updates:
       - "/samples/dapr/nodeapp"
       - "/samples/demo"
       - "/samples/demo/client"
-    target-branch: "edge"
     schedule:
       interval: weekly
     cooldown:
@@ -133,39 +129,10 @@ updates:
           - "version-update:semver-minor"
           - "version-update:semver-major"
 
-  # Security updates run on the default branch and skip blocks that set
-  # target-branch. This block groups them across all of the directories above.
-  - package-ecosystem: npm
-    directories:
-      - "/playwright"
-      - "/samples/dapr/nodeapp"
-      - "/samples/demo"
-      - "/samples/demo/client"
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 0
-    commit-message:
-      prefix: chore
-      include: scope
-    labels:
-      - dependencies
-      - deps/npm
-    groups:
-      security:
-        applies-to: security-updates
-        patterns:
-          - "*"
-    ignore:
-      - dependency-name: "*"
-        update-types:
-          - "version-update:semver-minor"
-          - "version-update:semver-major"
-
   - package-ecosystem: nuget
     directories:
       - "/samples/aws"
       - "/samples/dapr/ui"
-    target-branch: "edge"
     schedule:
       interval: weekly
     cooldown:
@@ -186,30 +153,8 @@ updates:
         patterns:
           - "*"
 
-  # Security updates run on the default branch and skip blocks that set
-  # target-branch. This block groups them across all of the directories above.
-  - package-ecosystem: nuget
-    directories:
-      - "/samples/aws"
-      - "/samples/dapr/ui"
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 0
-    commit-message:
-      prefix: chore
-      include: scope
-    labels:
-      - dependencies
-      - deps/nuget
-    groups:
-      security:
-        applies-to: security-updates
-        patterns:
-          - "*"
-
   - package-ecosystem: pip
     directory: "/samples/volumes/src"
-    target-branch: "edge"
     schedule:
       interval: weekly
     cooldown:
