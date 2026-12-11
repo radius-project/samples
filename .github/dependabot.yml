@@ -13,7 +13,7 @@ updates:
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
-      interval: weekly
+      interval: daily
     cooldown:
       default-days: 7
     commit-message:
@@ -35,7 +35,7 @@ updates:
   - package-ecosystem: gomod
     directory: "/samples/aws-sqs"
     schedule:
-      interval: weekly
+      interval: daily
     cooldown:
       default-days: 7
     commit-message:
@@ -57,7 +57,7 @@ updates:
   - package-ecosystem: devcontainers
     directory: "/"
     schedule:
-      interval: weekly
+      interval: daily
     cooldown:
       default-days: 7
     commit-message:
@@ -83,7 +83,7 @@ updates:
       - "/samples/demo"
       - "/samples/demo/client"
     schedule:
-      interval: weekly
+      interval: daily
     cooldown:
       default-days: 7
     commit-message:
@@ -112,7 +112,7 @@ updates:
       - "/samples/aws"
       - "/samples/dapr/ui"
     schedule:
-      interval: weekly
+      interval: daily
     cooldown:
       default-days: 7
     commit-message:
@@ -134,7 +134,7 @@ updates:
   - package-ecosystem: pip
     directory: "/samples/volumes/src"
     schedule:
-      interval: weekly
+      interval: daily
     cooldown:
       default-days: 7
     commit-message:
