@@ -1,6 +1,17 @@
 Read Redis and PostgreSQL connection settings from environment variables, and update Npgsql for CVE-2024-32655.
+Build and run the result app on Node.js 24 LTS.
 Applied by .github/workflows/build.yaml before it builds the vote, worker, and result images.
 
+diff --git a/result/Dockerfile b/result/Dockerfile
+index 33f0ba8..97f285c 100644
+--- a/result/Dockerfile
++++ b/result/Dockerfile
+@@ -1,4 +1,4 @@
+-FROM node:18-slim
++FROM node:24-bookworm-slim
+
+ # add curl for healthcheck
+ RUN apt-get update && \
 diff --git a/result/server.js b/result/server.js
 index 1c8593e..6024d71 100644
 --- a/result/server.js
