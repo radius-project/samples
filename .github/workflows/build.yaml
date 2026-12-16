@@ -74,6 +74,7 @@ jobs:
       contents: read
       packages: write
     env:
+      PUBLISH: ${{ github.event_name == 'push' && github.repository == 'radius-project/samples' }}
       VOTING_APP_REPOSITORY: dockersamples/example-voting-app
       # Update together with samples/local-aks-aci/images/voting-app.patch.
       VOTING_APP_REF: 63e9150ca17af4ed05880d4245e486481f73fcb4
@@ -106,28 +107,34 @@ jobs:
       - name: Apply voting app patch
         run: git -C example-voting-app apply --verbose ../samples/local-aks-aci/images/voting-app.patch
 
+      - name: Explain build-only run
+        if: env.PUBLISH != 'true'
+        run: echo "::notice::Only pushes to edge or release branches in radius-project/samples publish voting images."
+
       - name: Login to GitHub Container Registry
+        if: env.PUBLISH == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      - name: Build and push samples/voting-app-${{ matrix.name }}
+      - name: Build samples/voting-app-${{ matrix.name }}
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./${{ matrix.context }}
           platforms: linux/amd64
           # images.lock.json pins one linux/amd64 manifest; a provenance attestation would wrap it in an index.
           provenance: false
-          push: true # ${{ github.event_name == 'push' && true || false }}
-          tags: ${{ env.CONTAINER_REGISTRY }}/samples/voting-app-${{ matrix.name }}:${{ env.VERSION }}
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: ${{ env.PUBLISH == 'true' && format('{0}/samples/voting-app-{1}:{2}', env.CONTAINER_REGISTRY, matrix.name, env.VERSION) || '' }}
 
       - name: Report digest for images.lock.json
-        # if: github.event_name == 'push'
+        if: env.PUBLISH == 'true'
         env:
           NAME: ${{ matrix.name }}
           IMAGE: ${{ env.CONTAINER_REGISTRY }}/samples/voting-app-${{ matrix.name }}
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -er .digest)"
-          printf '"%s": "%s@%s"\n' "$NAME" "$IMAGE" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          printf '"%s": "%s@%s"\n' "$NAME" "$IMAGE" "${DIGEST:?Missing image digest}" >> "$GITHUB_STEP_SUMMARY"
