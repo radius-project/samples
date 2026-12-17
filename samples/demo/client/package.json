@@ -14,7 +14,7 @@
     "bootstrap": "^5.3.9",
     "react": "^19.2.9",
     "react-dom": "^19.2.9",
-    "react-router": "^8.5.3",
+    "react-router": "^8.5.4",
     "react-router-dom": "^7.18.7",
     "typescript": "^6.0.3",
     "web-vitals": "^5.2.0"
