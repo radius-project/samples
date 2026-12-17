@@ -1,0 +1,9 @@
+The vote, worker, and result services are from the Docker example voting app
+(https://github.com/dockersamples/example-voting-app) at commit
+63e9150ca17af4ed05880d4245e486481f73fcb4, licensed under the Apache License 2.0
+(see LICENSE).
+
+Modified by the Radius project: vote/app.py, worker/Program.cs,
+worker/Worker.csproj, and result/server.js read their Redis and PostgreSQL
+connection settings from environment variables (REDIS_URL and POSTGRES_*),
+with TLS support.
