@@ -7,7 +7,6 @@ if (-not $IsWindows) { throw 'Use Check-Prerequisites.sh on Linux/WSL/macOS.' }
 $script:Blockers = 0
 $script:Warnings = 0
 $requiredRadius = Get-DemoRequiredRadiusVersion
-$radiusMinor = ($requiredRadius -split '\.')[0..1] -join '.'
 
 function Write-Prerequisite {
     param([string]$Name, [string]$Detected, [string]$Required,
@@ -221,15 +220,14 @@ if ($containerProvider) {
 }
 else { Write-Prerequisite 'Container engine' 'CLI not identified' 'Linux/AMD64' 'SKIP' 'Resolve the container CLI diagnostic first.' }
 
-$alias = (Get-Content -LiteralPath (Join-Path $script:DemoRoot 'bicepconfig.json') -Raw | ConvertFrom-Json).extensions.radius
 try {
+    Assert-DemoBicepExtensionPolicy
     $recipeCommit = Get-DemoKubernetesRecipeCommit
-    if ($alias -cne "br:biceptypes.azurecr.io/radius:$radiusMinor") { throw 'The Bicep extension does not match the Radius release pin.' }
-    Write-Prerequisite 'Bicep/recipe pins' "$requiredRadius / $($recipeCommit.Substring(0, 7))" 'CLI/type pin and recipe lock' 'OK'
+    Write-Prerequisite 'Bicep/recipe pins' "$requiredRadius / $($recipeCommit.Substring(0, 7))" 'GHCR extension policy and recipe lock' 'OK'
 }
 catch {
-    Write-Prerequisite 'Bicep/recipe pins' 'inconsistent' 'CLI/type pin and recipe lock' 'FAIL' `
-        "Check bicepconfig.json and kubernetes-recipes.lock.json against radius-version.txt and the release catalog; recipe tags are not CLI versions. $($_.Exception.Message)"
+    Write-Prerequisite 'Bicep/recipe pins' 'inconsistent' 'GHCR extension policy and recipe lock' 'FAIL' `
+        "Match the sample Bicep extension and OCI setting to the repository root bicepconfig.json for this checkout. Separately check kubernetes-recipes.lock.json against radius-version.txt and the runtime release catalog; extension tags are not runtime pins. $($_.Exception.Message)"
 }
 
 $config = $null

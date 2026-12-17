@@ -26,7 +26,6 @@ case "$OS" in Linux|Darwin) ;; *) printf '%s\n' 'Use Check-Prerequisites.ps1 on 
 [[ -f "$ROOT/radius-version.txt" ]] || { printf '%s\n' 'Missing radius-version.txt.' >&2; exit 2; }
 RADIUS_VERSION="$(tr -d '\r\n' < "$ROOT/radius-version.txt")"
 [[ "$RADIUS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { printf '%s\n' 'Invalid stable release in radius-version.txt.' >&2; exit 2; }
-RADIUS_MINOR="${RADIUS_VERSION%.*}"
 
 advice() {
     case "$1" in
@@ -133,7 +132,8 @@ advice() {
             printf '       az aks get-credentials --subscription %q --resource-group YOUR_AKS_GROUP --name YOUR_AKS_NAME\n' "$target_subscription"
             printf '%s\n' '       kubectl config get-contexts'
             ;;
-        pins) printf '%s\n' '       # Check bicepconfig.json and kubernetes-recipes.lock.json against radius-version.txt and the release catalog; recipe tags are not CLI versions.' ;;
+        pins) printf '%s\n' '       # Match the sample Bicep extension and OCI setting to the repository root bicepconfig.json for this checkout.' \
+            '       # Separately check kubernetes-recipes.lock.json against radius-version.txt and the runtime release catalog; extension tags are not runtime pins.' ;;
     esac
 }
 
@@ -309,10 +309,10 @@ fi
 
 if command -v jq >/dev/null 2>&1; then
     pins_ok=true
-    if ! jq -e --arg alias "br:biceptypes.azurecr.io/radius:$RADIUS_MINOR" '.extensions.radius == $alias' "$ROOT/bicepconfig.json" >/dev/null; then pins_ok=false; fi
+    if ! bicep_extension_matches_repository "$ROOT"; then pins_ok=false; fi
     if ! recipe_commit="$(kubernetes_recipe_commit "$ROOT" "$RADIUS_VERSION")"; then pins_ok=false; fi
-    if [[ "$pins_ok" == true ]]; then report OK 'Bicep/recipe pins' "$RADIUS_VERSION / ${recipe_commit:0:7}" 'CLI/type pin and recipe lock'
-    else report FAIL 'Bicep/recipe pins' inconsistent 'CLI/type pin and recipe lock' pins
+    if [[ "$pins_ok" == true ]]; then report OK 'Bicep/recipe pins' "$RADIUS_VERSION / ${recipe_commit:0:7}" 'GHCR extension policy and recipe lock'
+    else report FAIL 'Bicep/recipe pins' inconsistent 'GHCR extension policy and recipe lock' pins
     fi
 fi
 
