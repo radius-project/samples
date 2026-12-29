@@ -18,7 +18,7 @@
     "@types/node": "^25.9.13",
     "concurrently": "^9.2.5",
     "nodemon": "^3.1.11",
-    "rimraf": "^6.1.5",
+    "rimraf": "^6.1.6",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3"
   },
@@ -32,7 +32,7 @@
     "@types/uuid": "^11.0.0",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
-    "mongodb": "^7.10.0",
+    "mongodb": "^7.10.1",
     "morgan": "^1.12.1",
     "pg": "^8.21.0",
     "redis": "^5.12.5",
