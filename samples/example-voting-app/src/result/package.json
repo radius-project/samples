@@ -1,0 +1,29 @@
+{
+  "name": "result",
+  "version": "1.0.0",
+  "description": "",
+  "main": "server.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "async": "^3.1.0",
+    "cookie-parser": "^1.4.6",
+    "express": "^5.1.0",
+    "method-override": "^3.0.0",
+    "pg": "^8.8.0",
+    "socket.io": "^4.7.2",
+    "stoppable": "^1.1.0"
+  },
+  "overrides": {
+    "proxy-addr": "2.0.8",
+    "body-parser": "^2.4.0",
+    "path-to-regexp": "^8.4.0",
+    "socket.io-parser": "^4.2.7",
+    "ws": "^8.23.2",
+    "cookie": "^0.7.2",
+    "engine.io": "^6.6.13"
+  }
+}
